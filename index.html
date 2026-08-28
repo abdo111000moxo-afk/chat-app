@@ -1,0 +1,392 @@
+﻿<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cyber Messenger Pro</title>
+  <script src="/socket.io/socket.io.js"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <style>
+    :root {
+      --bg-main: #0a0e17;
+      --panel-bg: rgba(18, 26, 43, 0.75);
+      --glass-border: rgba(0, 240, 255, 0.15);
+      --cyan-accent: #00f0ff;
+      --gold-accent: #ffd700;
+      --text-main: #ffffff;
+      --text-muted: #8a9bb8;
+      --msg-sent: #0d3b66;
+      --msg-recv: #16243b;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, sans-serif; }
+    body { background: radial-gradient(circle at 10% 20%, #0d1527 0%, var(--bg-main) 90%); color: var(--text-main); height: 100vh; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+
+    /* Glass Effect */
+    .glass {
+      background: var(--panel-bg);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--glass-border);
+      border-radius: 16px;
+      box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+    }
+
+    /* Modal / Setup */
+    #auth-modal { position: fixed; inset: 0; background: rgba(0,0,0,0.8); z-index: 100; display: flex; align-items: center; justify-content: center; }
+    .auth-card { width: 360px; padding: 30px; text-align: center; }
+    .auth-card input, .auth-card select { width: 100%; padding: 12px; margin: 10px 0; background: rgba(255,255,255,0.05); border: 1px solid var(--glass-border); border-radius: 8px; color: #fff; outline: none; }
+    .btn { background: var(--cyan-accent); color: #000; font-weight: bold; padding: 12px; border: none; border-radius: 8px; cursor: pointer; transition: 0.3s; width: 100%; }
+    .btn:hover { box-shadow: 0 0 15px var(--cyan-accent); }
+
+    /* App Layout */
+    .app-container { width: 95vw; height: 92vh; display: grid; grid-template-columns: 340px 1fr; gap: 15px; }
+    
+    /* Sidebar */
+    .sidebar { display: flex; flex-direction: column; padding: 20px; gap: 15px; }
+    .profile-bar { display: flex; align-items: center; gap: 12px; padding-bottom: 15px; border-bottom: 1px solid rgba(255,255,255,0.1); }
+    .avatar { width: 48px; height: 48px; border-radius: 50%; border: 2px solid var(--cyan-accent); object-fit: cover; }
+    .tag-badge { background: rgba(0,240,255,0.1); color: var(--cyan-accent); padding: 2px 8px; border-radius: 6px; font-size: 12px; }
+
+    .tabs { display: flex; gap: 10px; }
+    .tab-btn { flex: 1; padding: 8px; background: transparent; border: 1px solid var(--glass-border); color: var(--text-muted); border-radius: 8px; cursor: pointer; }
+    .tab-btn.active { background: var(--glass-border); color: #fff; border-color: var(--cyan-accent); }
+
+    .list-container { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+    .item-card { display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 10px; background: rgba(255,255,255,0.02); cursor: pointer; transition: 0.2s; }
+    .item-card:hover, .item-card.active { background: rgba(0, 240, 255, 0.1); }
+
+    /* Chat Area */
+    .chat-panel { display: flex; flex-direction: column; overflow: hidden; }
+    .chat-header { padding: 15px 25px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid rgba(255,255,255,0.1); }
+    .chat-actions { display: flex; gap: 12px; align-items: center; }
+    .icon-btn { background: rgba(255,255,255,0.05); border: 1px solid var(--glass-border); color: #fff; width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: 0.2s; }
+    .icon-btn:hover { color: var(--cyan-accent); border-color: var(--cyan-accent); }
+
+    .messages-box { flex: 1; padding: 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+    .message { max-width: 65%; padding: 12px 16px; border-radius: 14px; position: relative; font-size: 14px; line-height: 1.4; word-wrap: break-word; }
+    .message.sent { align-self: flex-end; background: var(--msg-sent); border: 1px solid rgba(0, 240, 255, 0.2); border-bottom-left-radius: 2px; }
+    .message.received { align-self: flex-start; background: var(--msg-recv); border: 1px solid rgba(255, 255, 255, 0.05); border-bottom-right-radius: 2px; }
+    .msg-meta { display: flex; align-items: center; justify-content: flex-end; gap: 6px; font-size: 10px; color: var(--text-muted); margin-top: 5px; }
+
+    /* Status Ticks */
+    .tick { font-size: 11px; }
+    .tick-sent { color: #8a9bb8; } /* رمادي مفرد */
+    .tick-delivered { color: #8a9bb8; } /* رمادي مزدوج */
+    .tick-read { color: var(--cyan-accent); } /* أزرق/منور */
+
+    /* Input Bar */
+    .chat-input-bar { padding: 15px 20px; display: flex; gap: 10px; border-top: 1px solid rgba(255,255,255,0.1); }
+    .chat-input-bar input { flex: 1; padding: 12px 18px; border-radius: 25px; border: 1px solid var(--glass-border); background: rgba(0,0,0,0.3); color: #fff; outline: none; }
+
+    /* Call Modal */
+    #call-modal { position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: 200; display: none; align-items: center; justify-content: center; flex-direction: column; gap: 20px; }
+    .call-avatar { width: 120px; height: 120px; border-radius: 50%; border: 4px solid var(--cyan-accent); animation: pulse 1.5s infinite; }
+    @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(0, 240, 255, 0.7); } 70% { box-shadow: 0 0 0 20px rgba(0, 240, 255, 0); } 100% { box-shadow: 0 0 0 0 rgba(0, 240, 255, 0); } }
+  </style>
+</head>
+<body>
+
+  <!-- شاشة الدخول والتسجيل -->
+  <div id="auth-modal">
+    <div class="auth-card glass">
+      <h2 style="color: var(--cyan-accent); margin-bottom: 10px;">إعداد البروفايل</h2>
+      <input type="text" id="reg-name" placeholder="اسمك المستعار">
+      <input type="text" id="reg-code" placeholder="كودك الفريد (مثال: 9421)">
+      <select id="reg-ringtone">
+        <option value="cyber">نغمة: Cyber Synth</option>
+        <option value="classic">نغمة: Classic Bell</option>
+        <option value="echo">نغمة: Deep Pulse</option>
+      </select>
+      <button class="btn" onclick="registerUser()">دخول التطبيق</button>
+    </div>
+  </div>
+
+  <!-- نافذة المكالمة الواردة / الجارية -->
+  <div id="call-modal">
+    <img id="caller-avatar" class="call-avatar" src="" alt="Avatar">
+    <h2 id="caller-name" style="color: var(--cyan-accent);">جاري الاتصال...</h2>
+    <div style="display: flex; gap: 20px;">
+      <button class="icon-btn" style="background: #00c853; width: 60px; height: 60px;" onclick="acceptCall()"><i class="fa fa-phone fa-lg"></i></button>
+      <button class="icon-btn" style="background: #d50000; width: 60px; height: 60px;" onclick="rejectCall()"><i class="fa fa-phone-slash fa-lg"></i></button>
+    </div>
+  </div>
+
+  <!-- واجهة التطبيق الرئيسية -->
+  <div class="app-container">
+    
+    <!-- القائمة الجانبية -->
+    <div class="sidebar glass">
+      <div class="profile-bar">
+        <img id="my-avatar" class="avatar" src="" alt="">
+        <div>
+          <h4 id="my-name">...</h4>
+          <span id="my-code" class="tag-badge">#0000</span>
+        </div>
+      </div>
+
+      <div class="tabs">
+        <button class="tab-btn active" onclick="switchTab('friends')">الأصدقاء</button>
+        <button class="tab-btn" onclick="switchTab('rooms')">المجموعات</button>
+      </div>
+
+      <!-- تبويب إضافة صديق / غرفة -->
+      <div style="display: flex; gap: 6px;">
+        <input type="text" id="target-input" placeholder="اسم / كود الصديق أو الغرفة" style="flex:1; padding:8px; border-radius:6px; border:1px solid var(--glass-border); background:rgba(0,0,0,0.2); color:#fff;">
+        <button onclick="handleAddAction()" class="icon-btn" style="border-radius:6px;"><i class="fa fa-plus"></i></button>
+      </div>
+
+      <div id="list-items" class="list-container">
+        <!-- جهات الاتصال أو الغرف ستظهر هنا -->
+      </div>
+    </div>
+
+    <!-- نافذة المحادثة -->
+    <div class="chat-panel glass">
+      <div class="chat-header">
+        <div style="display: flex; align-items: center; gap: 12px;">
+          <h3 id="current-chat-title">اختر صديقاً أو غرفة للبدء</h3>
+          <span id="current-chat-tag" class="tag-badge" style="display: none;"></span>
+        </div>
+        <div class="chat-actions" id="header-actions" style="display: none;">
+          <button class="icon-btn" title="مكالمة صوتية" onclick="startCall()"><i class="fa fa-phone"></i></button>
+          <button class="icon-btn" title="مشاركة الرابط" onclick="shareRoomLink()"><i class="fa fa-share-nodes"></i></button>
+          <button class="icon-btn" id="mute-room-btn" title="قفل الكتابة للأعضاء" onclick="toggleRoomMute()" style="display:none;"><i class="fa fa-lock"></i></button>
+        </div>
+      </div>
+
+      <div class="messages-box" id="messages-container"></div>
+
+      <div class="chat-input-bar">
+        <input type="text" id="msg-input" placeholder="اكتب رسالتك..." onkeypress="handleKey(event)">
+        <button class="btn" style="width: auto; padding: 0 25px;" onclick="sendMessage()"><i class="fa fa-paper-plane"></i></button>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    const socket = io();
+    let currentUser = null;
+    let currentChat = null; // { type: 'direct'|'room', id: '', name: '', isOwner: bool }
+    let activeTab = 'friends';
+    let friendsList = [];
+    let currentRingtoneAudio = null;
+
+    // تشغيل نغمات عبر Web Audio API
+    function playAudioTone(type) {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.frequency.setValueAtTime(type === 'cyber' ? 880 : 440, ctx.currentTime);
+        gain.gain.setValueAtTime(0.1, ctx.currentTime);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.5);
+      } catch (e) { console.log(e); }
+    }
+
+    // تسجيل المستخدم
+    function registerUser() {
+      const name = document.getElementById('reg-name').value.trim();
+      let code = document.getElementById('reg-code').value.trim();
+      if (!name) return alert('يرجى كتابة الاسم');
+      if (!code) code = Math.floor(1000 + Math.random() * 9000).toString();
+
+      currentUser = {
+        name,
+        code,
+        ringtone: document.getElementById('reg-ringtone').value,
+        avatar: `https://api.dicebear.com/7.x/bottts/svg?seed=${code}`
+      };
+
+      socket.emit('register_user', currentUser);
+    }
+
+    socket.on('registered', (user) => {
+      document.getElementById('auth-modal').style.display = 'none';
+      document.getElementById('my-name').innerText = user.name;
+      document.getElementById('my-code').innerText = '#' + user.code;
+      document.getElementById('my-avatar').src = user.avatar;
+
+      // فحص إذا كان المستخدم دخل عبر رابط دعوة لغرفة
+      const urlParams = new URLSearchParams(window.location.search);
+      const inviteRoom = urlParams.get('room');
+      if (inviteRoom) {
+        joinRoomById(inviteRoom, 'غرفة مدعوة', false);
+      }
+    });
+
+    function switchTab(tab) {
+      activeTab = tab;
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      event.target.classList.add('active');
+      renderList();
+    }
+
+    function handleAddAction() {
+      const val = document.getElementById('target-input').value.trim();
+      if (!val) return;
+
+      if (activeTab === 'friends') {
+        friendsList.push({ name: val, code: val.replace('#', '') });
+        renderList();
+      } else {
+        const roomId = 'room_' + Math.random().toString(36).substr(2, 6);
+        joinRoomById(roomId, val, true);
+      }
+      document.getElementById('target-input').value = '';
+    }
+
+    function joinRoomById(roomId, name, isOwner) {
+      socket.emit('join_room', { roomId, roomName: name, isOwner });
+      currentChat = { type: 'room', id: roomId, name: name, isOwner: isOwner };
+      updateChatHeader();
+    }
+
+    socket.on('room_joined', (room) => {
+      currentChat = { type: 'room', id: room.id, name: room.name, isOwner: room.ownerId === socket.id };
+      updateChatHeader();
+    });
+
+    function selectDirectChat(friend) {
+      currentChat = { type: 'direct', id: friend.code, name: friend.name };
+      updateChatHeader();
+    }
+
+    function updateChatHeader() {
+      if (!currentChat) return;
+      document.getElementById('current-chat-title').innerText = currentChat.name;
+      document.getElementById('current-chat-tag').innerText = '#' + currentChat.id;
+      document.getElementById('current-chat-tag').style.display = 'inline-block';
+      document.getElementById('header-actions').style.display = 'flex';
+      
+      const muteBtn = document.getElementById('mute-room-btn');
+      muteBtn.style.display = (currentChat.type === 'room' && currentChat.isOwner) ? 'flex' : 'none';
+      document.getElementById('messages-container').innerHTML = '';
+    }
+
+    function renderList() {
+      const container = document.getElementById('list-items');
+      container.innerHTML = '';
+      if (activeTab === 'friends') {
+        friendsList.forEach(f => {
+          container.innerHTML += `
+            <div class="item-card" onclick="selectDirectChat({name:'${f.name}', code:'${f.code}'})">
+              <i class="fa fa-user" style="color:var(--cyan-accent)"></i>
+              <div><strong>${f.name}</strong> <small style="color:var(--text-muted)">#${f.code}</small></div>
+            </div>`;
+        });
+      }
+    }
+
+    // إرسال الرسائل
+    function sendMessage() {
+      const input = document.getElementById('msg-input');
+      const text = input.value.trim();
+      if (!text || !currentChat) return;
+
+      socket.emit('send_message', {
+        text: text,
+        targetType: currentChat.type,
+        targetId: currentChat.id
+      });
+      input.value = '';
+    }
+
+    function handleKey(e) { if (e.key === 'Enter') sendMessage(); }
+
+    // استقبال الرسائل وحالات الصح
+    socket.on('receive_message', (msg) => {
+      const isMe = msg.senderCode === currentUser.code;
+      const box = document.getElementById('messages-container');
+
+      let tickHtml = '';
+      if (isMe && msg.targetType === 'direct') {
+        tickHtml = `<i id="tick-${msg.id}" class="fa fa-check tick tick-sent"></i>`;
+      }
+
+      box.innerHTML += `
+        <div class="message ${isMe ? 'sent' : 'received'}" id="${msg.id}">
+          <div style="font-size:11px; color:var(--cyan-accent); margin-bottom:2px;">${isMe ? 'أنت' : msg.senderName}</div>
+          <div>${msg.text}</div>
+          <div class="msg-meta">
+            <span>${msg.time}</span>
+            ${tickHtml}
+          </div>
+        </div>`;
+      box.scrollTop = box.scrollHeight;
+
+      // إرسال إشعار قراءة إذا لم أكن أنا المرسل
+      if (!isMe && msg.targetType === 'direct') {
+        socket.emit('mark_as_read', { messageId: msg.id, senderCode: msg.senderCode });
+      }
+    });
+
+    // تحديث علامات الصح (الرمادي والأزرق المنور)
+    socket.on('message_status_update', ({ messageId, status }) => {
+      const tick = document.getElementById(`tick-${messageId}`);
+      if (!tick) return;
+
+      if (status === 'delivered') {
+        tick.className = 'fa fa-check-double tick tick-delivered'; // صحين رمادي
+      } else if (status === 'read') {
+        tick.className = 'fa fa-check-double tick tick-read'; // صحين زرق منورين
+      }
+    });
+
+    // قفل شات الغرفة
+    function toggleRoomMute() {
+      if (!currentChat || currentChat.type !== 'room') return;
+      socket.emit('toggle_room_chat', { roomId: currentChat.id, muted: true });
+      alert('تم قفل الكتابة للأعضاء.');
+    }
+
+    // مشاركة رابط الغرفة
+    function shareRoomLink() {
+      if (!currentChat || currentChat.type !== 'room') return alert('اختر غرفة أولاً');
+      const shareUrl = `${window.location.origin}?room=${currentChat.id}`;
+      navigator.clipboard.writeText(shareUrl);
+      alert('تم نسخ رابط الغرفة! شاركه على واتساب، إنستغرام أو داخل التطبيق:\n' + shareUrl);
+    }
+
+    // المكالمات الصوتية
+    function startCall() {
+      if (!currentChat || currentChat.type !== 'direct') return alert('اختر صديقاً للاتصال به');
+      playAudioTone('cyber');
+      socket.emit('call_user', {
+        targetCode: currentChat.id,
+        signalData: {},
+        ringtone: currentUser.ringtone
+      });
+      alert('جاري الاتصال بـ ' + currentChat.name);
+    }
+
+    socket.on('incoming_call', (data) => {
+      playAudioTone(data.ringtone);
+      document.getElementById('call-modal').style.display = 'flex';
+      document.getElementById('caller-name').innerText = `مكالمة واردة من: ${data.callerName}`;
+      document.getElementById('caller-avatar').src = data.callerAvatar;
+    });
+
+    function acceptCall() {
+      document.getElementById('call-modal').style.display = 'none';
+      alert('تم قبول المكالمة الصوتية (متصل الآن)');
+    }
+
+    function rejectCall() {
+      document.getElementById('call-modal').style.display = 'none';
+      socket.emit('end_call', { to: currentChat ? currentChat.id : '' });
+    }
+
+    socket.on('call_ended', () => {
+      document.getElementById('call-modal').style.display = 'none';
+      alert('تم إنهاء المكالمة');
+    });
+
+    socket.on('error_alert', (msg) => alert(msg));
+  </script>
+</body>
+</html>
